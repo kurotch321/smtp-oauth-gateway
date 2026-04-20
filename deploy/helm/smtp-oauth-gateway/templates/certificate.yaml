@@ -1,0 +1,19 @@
+{{- if .Values.smtp.tls.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "sog.fullname" . }}-smtp
+  labels:
+    {{- include "sog.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.smtp.tls.certManager.secretName }}
+  duration: {{ .Values.smtp.tls.certManager.duration }}
+  renewBefore: {{ .Values.smtp.tls.certManager.renewBefore }}
+  dnsNames:
+    {{- range .Values.smtp.tls.certManager.dnsNames }}
+    - {{ . | quote }}
+    {{- end }}
+  issuerRef:
+    kind: {{ .Values.smtp.tls.certManager.issuerRef.kind }}
+    name: {{ .Values.smtp.tls.certManager.issuerRef.name }}
+{{- end }}

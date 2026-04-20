@@ -1,0 +1,8 @@
+/bin/
+/dist/
+*.test
+*.out
+.vscode/
+.idea/
+.DS_Store
+coverage.*

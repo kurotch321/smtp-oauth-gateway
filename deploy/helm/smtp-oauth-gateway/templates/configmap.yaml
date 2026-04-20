@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sog.fullname" . }}-config
+  labels:
+    {{- include "sog.labels" . | nindent 4 }}
+data:
+  APP_LOG_LEVEL: {{ .Values.app.logLevel | quote }}
+  APP_HTTP_ADDR: {{ .Values.app.httpAddr | quote }}
+  APP_METRICS_ADDR: {{ .Values.app.metricsAddr | quote }}
+  APP_SMTP_SUBMISSION_ADDR: {{ .Values.smtp.submission.addr | quote }}
+  {{- if .Values.smtp.implicitTLS.enabled }}
+  APP_SMTP_IMPLICIT_TLS_ADDR: {{ .Values.smtp.implicitTLS.addr | quote }}
+  {{- end }}
+  APP_SMTP_DOMAIN: {{ .Values.app.smtp.domain | quote }}
+  APP_SMTP_MAX_MESSAGE_SIZE: {{ .Values.app.smtp.maxMessageSize | quote }}
+  APP_SMTP_RATE_LIMIT_PER_MIN: {{ .Values.app.smtp.rateLimitPerMin | quote }}
+  APP_SMTP_READ_TIMEOUT: {{ .Values.app.smtp.readTimeout | quote }}
+  APP_SMTP_WRITE_TIMEOUT: {{ .Values.app.smtp.writeTimeout | quote }}
+  APP_SMTP_AUTH_MIN_LATENCY: {{ .Values.app.smtp.authMinLatency | quote }}
+  APP_SMTP_TLS_CERT_FILE: "{{ .Values.smtp.tls.mountPath }}/{{ .Values.smtp.tls.certKey }}"
+  APP_SMTP_TLS_KEY_FILE: "{{ .Values.smtp.tls.mountPath }}/{{ .Values.smtp.tls.keyKey }}"
+  APP_MAIL_OVERRIDE_FROM_MISMATCH: {{ .Values.app.mail.overrideFromMismatch | quote }}
+  APP_MAIL_MAX_RETRIES: {{ .Values.app.mail.maxRetries | quote }}
+  APP_MAIL_RETRY_BASE_DELAY: {{ .Values.app.mail.retryBaseDelay | quote }}
+  APP_OIDC_ISSUER_URL: {{ .Values.oidc.issuerURL | quote }}
+  APP_OIDC_CLIENT_ID: {{ .Values.oidc.clientID | quote }}
+  APP_OIDC_REDIRECT_URL: {{ .Values.oidc.redirectURL | quote }}
+  APP_OIDC_ADMIN_ROLE: {{ .Values.oidc.adminRole | quote }}
+  APP_OIDC_SCOPES: {{ join "," .Values.oidc.scopes | quote }}
+  APP_AZURE_TENANT_ID: {{ .Values.azure.tenantID | quote }}
+  APP_AZURE_CLIENT_ID: {{ .Values.azure.clientID | quote }}
+  APP_AZURE_SHARED_MAILBOX: {{ .Values.azure.sharedMailbox | quote }}
+  APP_AZURE_SAVE_TO_SENT: {{ .Values.azure.saveToSent | quote }}
+  APP_AZURE_GRAPH_BASE_URL: {{ .Values.azure.graphBaseURL | quote }}
+  APP_DB_MIGRATE_ON_START: {{ .Values.postgres.migrateOnStart | quote }}
+  APP_DB_AUDIT_RETENTION: {{ .Values.postgres.auditRetention | quote }}
+  APP_ADMIN_COOKIE_SECURE: {{ .Values.admin.cookieSecure | quote }}
+  APP_ADMIN_SESSION_MAX_AGE: {{ .Values.admin.sessionMaxAge | quote }}

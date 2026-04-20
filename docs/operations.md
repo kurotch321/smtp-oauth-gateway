@@ -85,7 +85,101 @@ Online / Keycloak / PostgreSQL / cert-manager) の設定手順をまとめます
 Prometheus Operator を利用する場合は `monitoring.serviceMonitor.enabled=true`
 を設定。
 
-## 9. トラブルシュート
+## 9. デプロイ・アップグレード
+
+### 9.1 初回デプロイ
+
+```sh
+kubectl create namespace smtp-oauth-gateway
+helm upgrade --install smtp-oauth-gateway \
+  ./deploy/helm/smtp-oauth-gateway \
+  -n smtp-oauth-gateway \
+  -f values.homelab.yaml
+kubectl -n smtp-oauth-gateway rollout status deploy/smtp-oauth-gateway
+kubectl -n smtp-oauth-gateway logs deploy/smtp-oauth-gateway --tail=50
+```
+
+`readyz` が 200 を返すまで待機 (DB Ping + マイグレーション完了が条件)。
+
+### 9.2 アップグレード
+
+1. 新しい image tag を push
+2. `helm upgrade` で `image.tag` を更新
+3. `strategy: Recreate` のため旧 Pod が停止してから新 Pod が起動
+   (single-replica で mail_queue の排他を保証)
+4. ダウンタイム中のメールは Legacy service 側で SMTP 再送 (多くの機器は
+   25/retry を備える)
+
+### 9.3 マイグレーション
+
+- 起動時に `goose up` (`APP_DB_MIGRATE_ON_START=true`)
+- マイグレーション履歴は `goose_db_version` テーブルで追跡
+- 破壊的変更を避けたい場合は `APP_DB_MIGRATE_ON_START=false` にして、
+  `goose -dir internal/db/migrations postgres "$DSN" up` を手動実行
+
+### 9.4 バックアップ
+
+**必ずバックアップ対象にするもの**:
+
+- `gateway_users` — 全ユーザー設定 (復旧しないと AUTH 不能)
+- `audit_log` — 監査証跡
+- `mail_queue` — 未配送メール (データロスト時、送信側が再送しない場合は
+  失われる)
+
+推奨: PostgreSQL の論理バックアップを日次 (`pg_dump`) + WAL アーカイブ。
+`gateway_users.password_hash` は argon2id のため安全に保存できますが、
+DSN / Secret と合わせて暗号化ストレージに入れるのが安全です。
+
+## 10. ランブック
+
+### 10.1 「メールが届かない」
+
+1. `swaks` で 250 が返るか確認 (SMTP ingress までは OK?)
+2. `/admin/audit` で `mail.sent` または `mail.failed` を探す
+3. `mail.failed` の場合:
+   - `reason=max_retries` → Graph 側を確認 (400/403/404 など Retryable 判定
+     されない応答)
+   - `reason=non_retryable` → `error` フィールドを確認 (多くは
+     `ApplicationAccessPolicy` で拒否、`Mail.Send` 権限不足)
+4. `mail_queue` に残っている場合: ワーカーが届いていない = sender goroutine
+   が落ちている疑い → `kubectl logs` で `worker` のログ確認
+
+### 10.2 「AUTH がすべて失敗する」
+
+1. `/admin/audit` で `smtp.auth.fail` の `reason`:
+   - `user_not_found` — ユーザー ID が間違い/削除済み
+   - `user_disabled` — 管理 UI で `Enabled` をオン
+   - `bad_password` — パスワードを `Reset PW` で再発行
+2. TLS ネゴシエーション失敗の可能性:
+   - `kubectl logs` に TLS ハンドシェイクエラー
+   - cert-manager Secret が更新されているか (`fsnotify` が拾ったかは
+     `tls certificate reloaded` ログで確認)
+
+### 10.3 「管理 UI にログインできない」
+
+1. Keycloak 側で該当ユーザーが有効か
+2. `smtp-gateway-admin` ロールが付与されているか
+3. Gateway のログに `access denied: missing admin role` があれば Role 不足
+4. `id_token verify failed` なら IdP のクロックずれ / issuer URL 設定ミス
+
+### 10.4 「TLS 証明書が失効しそう」
+
+- cert-manager は `renewBefore` で自動更新 (既定 720h 前)
+- 自動更新が失敗している場合: `kubectl describe certificate <name>` で
+  失敗理由 (DNS01 チャレンジ応答不能など) を確認
+- 強制更新: `kubectl -n smtp-oauth-gateway delete secret smtp-oauth-gateway-smtp-tls`
+  → cert-manager が即時再発行 → Gateway が fsnotify で再読込
+
+### 10.5 「Pod が CrashLoopBackOff」
+
+1. `kubectl logs --previous` で前回の終了理由を確認
+2. よくある原因:
+   - `config: parse env` — values の `required` 項目が未設定
+   - `db open: dial tcp: ...` — DSN / PostgreSQL 側が到達不能
+   - `oidc discover: ...` — Keycloak URL 誤りまたは到達不能
+   - `alias resolver: ...` — `azure.sharedMailbox` が email 形式でない
+
+## 11. トラブルシュート索引
 
 | 症状 | 確認点 |
 | --- | --- |
@@ -94,3 +188,9 @@ Prometheus Operator を利用する場合は `monitoring.serviceMonitor.enabled=
 | mail が送られない | Graph 側の Application Access Policy と `Mail.Send` 権限 |
 | 450/429 で詰まる | ワーカーログと `mail_queue.last_error` を確認 |
 | 共有メールボックス以外に送れてしまう | `New-ApplicationAccessPolicy` 未設定 |
+| 3MB 以上で 552 | MVP 制限。分割送信または将来 `uploadSession` 対応を待つ |
+| 552 size exceeded | `APP_SMTP_MAX_MESSAGE_SIZE` より大きい |
+| 452 rate limit | `APP_SMTP_RATE_LIMIT_PER_MIN` を調整 |
+| `full` モードで拒否される | Exchange 側 SendAs 未登録 |
+| 管理 UI で 403 | Keycloak のロール割当を確認 |
+| Metrics が取れない | `monitoring.serviceMonitor.enabled` / `APP_METRICS_ADDR` 疎通 |

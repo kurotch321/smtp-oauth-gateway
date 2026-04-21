@@ -1,0 +1,16 @@
+apiVersion: v2
+name: smtp-oauth-gateway
+description: HomeLab SMTP-to-OAuth gateway for Microsoft 365 / Exchange Online
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.26.0-0"
+home: https://github.com/kurotch321/smtp-oauth-gateway
+maintainers:
+  - name: kurotch321
+keywords:
+  - smtp
+  - oauth
+  - microsoft-365
+  - exchange-online
+  - homelab

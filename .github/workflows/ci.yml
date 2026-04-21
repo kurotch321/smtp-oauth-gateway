@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          check-latest: true
+      - name: go vet
+        run: go vet ./...
+      - name: go build
+        run: go build ./...
+      - name: go test
+        run: go test -race -count=1 ./...
+
+  helm-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.14.4
+      - name: helm lint
+        run: helm lint deploy/helm/smtp-oauth-gateway
+      - name: helm template
+        run: |
+          helm template test deploy/helm/smtp-oauth-gateway \
+            --set azure.tenantID=dummy \
+            --set azure.clientID=dummy \
+            --set azure.sharedMailbox=homelab@example.com \
+            --set session.key=dummy \
+            --set postgres.dsn=postgres://x/y \
+            --set oidc.clientSecret=dummy \
+            --set azure.clientSecret=dummy > /dev/null

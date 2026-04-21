@@ -1,0 +1,45 @@
+{{- if .Values.admin.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "sog.fullname" . }}-admin
+  labels:
+    {{- include "sog.labels" . | nindent 4 }}
+  {{- with .Values.admin.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.admin.ingress.className }}
+  {{- if .Values.admin.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.admin.ingress.host }}
+      secretName: {{ .Values.admin.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.admin.ingress.host }}
+      http:
+        paths:
+          - path: /admin
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "sog.fullname" . }}-admin
+                port:
+                  name: http
+          - path: /oidc
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "sog.fullname" . }}-admin
+                port:
+                  name: http
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "sog.fullname" . }}-admin
+                port:
+                  name: http
+{{- end }}

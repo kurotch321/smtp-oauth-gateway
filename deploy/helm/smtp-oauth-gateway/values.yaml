@@ -1,0 +1,153 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/kurotch321/smtp-oauth-gateway
+  tag: "" # defaults to Chart.appVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  readOnlyRootFilesystem: true
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 256Mi
+  requests:
+    cpu: 50m
+    memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Environment-level application config.
+app:
+  logLevel: info
+  httpAddr: ":8080"
+  metricsAddr: ":9090"
+  mail:
+    overrideFromMismatch: true
+    maxRetries: 3
+    retryBaseDelay: 30s
+  smtp:
+    domain: smtp-gateway.homelab.local
+    maxMessageSize: 26214400
+    rateLimitPerMin: 30
+    readTimeout: 60s
+    writeTimeout: 60s
+    authMinLatency: 200ms
+
+# Where the Pod listens for SMTP (mounted cert paths below).
+smtp:
+  submission:
+    addr: ":587"
+    service:
+      enabled: true
+      type: ClusterIP         # ClusterIP | LoadBalancer | NodePort
+      port: 587
+      nodePort: ""
+      loadBalancerIP: ""
+      annotations: {}
+  implicitTLS:
+    enabled: false
+    addr: ":465"
+    service:
+      type: ClusterIP
+      port: 465
+  tls:
+    # cert-manager Certificate created by this chart. Set enabled: false to
+    # bring your own Secret via existingSecret.
+    certManager:
+      enabled: true
+      issuerRef:
+        kind: ClusterIssuer
+        name: homelab-letsencrypt-dns01
+      secretName: smtp-oauth-gateway-smtp-tls
+      dnsNames:
+        - smtp-gateway.homelab.example.ne.jp
+      duration: 2160h
+      renewBefore: 720h
+    # Used when certManager.enabled = false.
+    existingSecret: ""
+    mountPath: /tls/smtp
+    certKey: tls.crt
+    keyKey: tls.key
+
+# Admin UI Ingress.
+admin:
+  ingress:
+    enabled: true
+    className: nginx
+    host: smtp-gateway-admin.homelab.example.ne.jp
+    annotations:
+      cert-manager.io/cluster-issuer: homelab-letsencrypt-dns01
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    tls:
+      enabled: true
+      secretName: smtp-oauth-gateway-admin-tls
+  sessionMaxAge: 12h
+  cookieSecure: true
+
+# Keycloak OIDC for admin login.
+oidc:
+  issuerURL: https://keycloak.homelab.example.ne.jp/realms/homelab
+  clientID: smtp-oauth-gateway
+  redirectURL: https://smtp-gateway-admin.homelab.example.ne.jp/oidc/callback
+  adminRole: smtp-gateway-admin
+  scopes:
+    - openid
+    - profile
+    - email
+  # Inline clientSecret OR reference an existing Secret (key: client_secret).
+  clientSecret: ""
+  existingSecret: ""
+
+# Microsoft 365 / Azure AD.
+azure:
+  tenantID: ""
+  clientID: ""
+  sharedMailbox: ""           # e.g. homelab@example.ne.jp
+  saveToSent: true
+  graphBaseURL: https://graph.microsoft.com/v1.0
+  clientSecret: ""
+  existingSecret: ""
+
+# PostgreSQL.
+postgres:
+  dsn: ""                     # e.g. postgres://user:pass@host:5432/db?sslmode=disable
+  existingSecret: ""          # must provide key "dsn"
+  migrateOnStart: true
+  auditRetention: 4320h
+
+# Opaque Secret created by this chart that carries the session HMAC key for
+# admin cookies. Leave value blank and pass --set app.sessionKey="<random>" to
+# generate out-of-band, or reference existingSecret.
+session:
+  key: ""
+  existingSecret: ""
+
+monitoring:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+
+networkPolicy:
+  enabled: false
+  allowedNamespaces: []

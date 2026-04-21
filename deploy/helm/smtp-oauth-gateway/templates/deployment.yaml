@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sog.fullname" . }}
+  labels:
+    {{- include "sog.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate  # single-replica queue ownership; Pod restart must wait for old to exit
+  selector:
+    matchLabels:
+      {{- include "sog.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sog.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gateway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          args: []
+          envFrom:
+            - configMapRef:
+                name: {{ include "sog.fullname" . }}-config
+            - secretRef:
+                name: {{ include "sog.secretName" . }}
+            {{- if .Values.oidc.existingSecret }}
+            - secretRef:
+                name: {{ .Values.oidc.existingSecret }}
+            {{- end }}
+            {{- if .Values.azure.existingSecret }}
+            - secretRef:
+                name: {{ .Values.azure.existingSecret }}
+            {{- end }}
+            {{- if .Values.postgres.existingSecret }}
+            - secretRef:
+                name: {{ .Values.postgres.existingSecret }}
+            {{- end }}
+            {{- if .Values.session.existingSecret }}
+            - secretRef:
+                name: {{ .Values.session.existingSecret }}
+            {{- end }}
+          ports:
+            - name: smtp
+              containerPort: 587
+              protocol: TCP
+            {{- if .Values.smtp.implicitTLS.enabled }}
+            - name: smtps
+              containerPort: 465
+              protocol: TCP
+            {{- end }}
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: smtp-tls
+              mountPath: {{ .Values.smtp.tls.mountPath }}
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: smtp-tls
+          secret:
+            secretName: {{ include "sog.tlsSecretName" . }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
